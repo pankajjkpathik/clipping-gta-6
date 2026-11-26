@@ -30,6 +30,13 @@ def _has_module(name):
         return False
 
 
+def pip_install():
+    """The install command for this Python: pip when it has one, else uv (a `uv sync` venv ships without pip)."""
+    if not _has_module("pip") and shutil.which("uv"):
+        return ["uv", "pip", "install", "--python", sys.executable]
+    return [sys.executable, "-m", "pip", "install"]
+
+
 def uses_whisper():
     from .config import load
     return load().get("asr", "parakeet") == "whisper"
@@ -78,6 +85,7 @@ def install_commands(dry_run=False):
 def linux_plan(tools, mods, demucs):
     plan, lines = [], []
     if tools:
+        plan.append(["sudo", "apt-get", "update"])  # a fresh machine's package lists can be empty or stale
         plan.append(["sudo", "apt-get", "install", "-y", *sorted({APT[t] for t in tools}), "fonts-dejavu-core"])
     managed = list(Path(sys.base_prefix, "lib").glob("python3*/EXTERNALLY-MANAGED"))
     if managed and sys.prefix == sys.base_prefix:
@@ -86,11 +94,11 @@ def linux_plan(tools, mods, demucs):
         return plan, lines
     pip = [m for m in mods] + (["yt-dlp"] if not shutil.which("yt-dlp") else [])
     if pip:
-        plan.append([sys.executable, "-m", "pip", "install", *sorted(PIP.get(m, m) for m in pip)])
+        plan.append([*pip_install(), *sorted(PIP.get(m, m) for m in pip)])
     if demucs:  # CPU wheels keep torch small on a machine without an NVIDIA card
-        plan.append([sys.executable, "-m", "pip", "install", "torch", "torchaudio", "--index-url",
+        plan.append([*pip_install(), "torch", "torchaudio", "--index-url",
                      "https://download.pytorch.org/whl/" + ("cu121" if shutil.which("nvidia-smi") else "cpu")])
-        plan.append([sys.executable, "-m", "pip", "install", "demucs"])
+        plan.append([*pip_install(), "demucs"])
     if uses_whisper() and not shutil.which("whisper-cli"):
         plan += [["git", "clone", "--depth", "1", "https://github.com/ggml-org/whisper.cpp", str(WHISPER_SRC)],
                  ["cmake", "-S", str(WHISPER_SRC), "-B", str(WHISPER_SRC / "build"), "-DCMAKE_BUILD_TYPE=Release"],
@@ -115,9 +123,9 @@ def run(install=False, dry_run=False):
         else:
             plan.append(["brew", "install", *pkgs])
     if mods and IS_MAC:
-        plan.append([sys.executable, "-m", "pip", "install", *sorted(PIP[m] for m in mods)])
+        plan.append([*pip_install(), *sorted(PIP[m] for m in mods)])
     if demucs and IS_MAC:
-        plan.append([sys.executable, "-m", "pip", "install", "demucs"])
+        plan.append([*pip_install(), "demucs"])
     names = BREW if IS_MAC else {**APT, "yt-dlp": ""}
     if uses_whisper() and not IS_MAC:
         names["whisper-cli"] = ""

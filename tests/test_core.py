@@ -509,6 +509,16 @@ class LinuxPortTests(unittest.TestCase):
         self.assertTrue(any("onnx-asr" in c for c in flat))
         self.assertFalse(any("whisper.cpp" in c for c in flat))
         self.assertTrue(any("whisper.cpp" in c for c in plan("whisper")))
+        self.assertLess(flat.index("sudo apt-get update"), next(i for i, c in enumerate(flat) if "apt-get install" in c))
+
+    def test_pip_installs_go_through_uv_when_the_venv_has_no_pip(self):
+        from unittest import mock
+        from clipper import setup
+        with mock.patch.object(setup, "_has_module", side_effect=lambda m: m != "pip"), \
+                mock.patch.object(setup.shutil, "which", return_value="/usr/bin/uv"):
+            self.assertEqual(setup.pip_install(), ["uv", "pip", "install", "--python", setup.sys.executable])
+        with mock.patch.object(setup, "_has_module", return_value=True):
+            self.assertEqual(setup.pip_install(), [setup.sys.executable, "-m", "pip", "install"])
 
     def test_systemd_timer_written_on_linux(self):
         import tempfile
